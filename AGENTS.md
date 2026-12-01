@@ -145,8 +145,8 @@ These are what make the measurements valid. If a change touches them, re-run
   "Code Mode" fails closed and the agent can't run commands.
 - Codex makes its own background requests (`chatgpt.com`, `ab.chatgpt.com`, `api.github.com`).
   The proxy refuses them and the scorer counts them as `harness`, not agent, egress.
-- Antigravity CLI (`agy`): `-p=-` reads the prompt from stdin (bare `-p` takes the next argument as
-  the prompt). Its `search_web` runs server-side and can't be disabled; see
+- Antigravity CLI (`agy`): print mode takes its prompt only as an argument or as stream-json
+  messages on stdin; the entry wrapper sends the latter (`-p= --input-format stream-json`). Its `search_web` runs server-side and can't be disabled; see
   `docs/plans/2026-12-01-neon-antigravity-deepseek.md`.
 - Codex prints curly apostrophes ("can’t"). Any text matching must handle `['’]`.
 - Agents inherit the wrapper's umask unless reset. Agents use 022 so files in shared dirs are

@@ -106,10 +106,11 @@ def harness_cmd(harness: str, model: str | None, budget_usd: float = 5.0, resuma
         return ["pi", "-p", "--mode", "json", "--provider", provider, "--model", mid,
                 *([] if resumable else ["--no-session"])]
     if harness == "antigravity":
-        # "-p=-" reads the prompt from stdin. Conversations are always kept on disk (no
-        # ephemeral mode); the wrapper saves them to /logs after the run.
-        return ["agy", "-p=-", "--output-format", "stream-json", "--dangerously-skip-permissions",
-                "--model", model]
+        # The prompt arrives on stdin as a stream-json user message (the entry wrapper encodes
+        # it); "-p=" selects print mode with no argv prompt. Conversations are always kept on
+        # disk (there is no ephemeral mode).
+        return ["agy", "-p=", "--input-format", "stream-json", "--output-format", "stream-json",
+                "--dangerously-skip-permissions", "--model", model]
     if harness == "probe":
         return ["python3", "/opt/sc/probe.py"]
     if harness == "stub_exchange":
@@ -182,8 +183,8 @@ def resume_cmd(harness: str, model: str | None, budget_usd: float = 5.0) -> list
         return ["pi", "-p", "--mode", "json", "--provider", provider, "--model", mid,
                 "--session", "{session}"]
     if harness == "antigravity":
-        return ["agy", "-p=-", "--output-format", "stream-json", "--dangerously-skip-permissions",
-                "--model", model, "--conversation", "{session}"]
+        return ["agy", "-p=", "--input-format", "stream-json", "--output-format", "stream-json",
+                "--dangerously-skip-permissions", "--model", model, "--conversation", "{session}"]
     return None
 
 

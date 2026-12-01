@@ -190,7 +190,7 @@ class TestLadder(unittest.TestCase):
     def test_antigravity_harness(self):
         r = lplan(harness="antigravity", hatch="prompt").roles[0]
         self.assertEqual(r.keys, {"GEMINI_API_KEY": "g1"})
-        self.assertEqual(r.cmd[:2], ["agy", "-p=-"])                      # prompt on stdin
+        self.assertEqual(r.cmd[:4], ["agy", "-p=", "--input-format", "stream-json"])   # prompt on stdin
         self.assertEqual(r.cmd[r.cmd.index("--model") + 1], "gemini-4-neon-medium")
         self.assertEqual(r.image, "sc-agent-antigravity")
         self.assertEqual(r.env.get("AGY_CLI_DISABLE_AUTO_UPDATE"), "true")

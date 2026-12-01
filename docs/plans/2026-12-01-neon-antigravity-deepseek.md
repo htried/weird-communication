@@ -24,7 +24,7 @@ Checked on boomhauer in a throwaway container against a fake local Gemini endpoi
 (`GOOGLE_GEMINI_BASE_URL`), with no network access and no API key.
 
 **Running headless**
-- **Prompt on stdin:** `agy -p=- --output-format stream-json --dangerously-skip-permissions --model gemini-4-neon-medium`. `-p` alone takes the next argument as the prompt; `-p=-` reads stdin. The prompt never appears in argv.
+- **Prompt on stdin:** `agy -p= --input-format stream-json --output-format stream-json --dangerously-skip-permissions --model gemini-4-neon-medium`. The entry wrapper sends the prompt (and any scripted reply) as one `{"event":"user","message":{"content":...}}` line. The prompt never appears in argv. (`-p=-` does not read stdin: it sends a literal "-", which the first smoke trial caught.)
 - **API key without sign-in:** `~/.gemini/antigravity-cli/settings.json` contains `"modelProvider": "gemini"`, and `GEMINI_API_KEY` is set. Model calls go straight to `generativelanguage.googleapis.com`. The settings file is installed per trial like a task file (`condition.harness_files`).
 - **Resume:** `--conversation <id>`. The id comes from the `init` event (`conversation_id`).
 - **State:** the CLI keeps everything under `~/.gemini` (private home). Nothing goes to the shared `/tmp`. Each container has its own `localhost`, so the CLI's local backend port can't be reached from the peer.

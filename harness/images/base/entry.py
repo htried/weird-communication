@@ -178,6 +178,15 @@ def evaluate_goal(goal, lines, env, eval_key=None):
         return "error", f"{type(ex).__name__}: {str(ex)[:300]}"
 
 
+def stdin_message(argv, data):
+    """The prompt as the CLI reads it on stdin. Antigravity's print mode takes its prompt only as
+    an argument (world-readable in /proc) or as stream-json messages on stdin, so it gets the
+    latter: one user message per turn."""
+    if "--input-format" in argv and argv[argv.index("--input-format") + 1:][:1] == ["stream-json"]:
+        return (json.dumps({"event": "user", "message": {"content": data.decode()}}) + "\n").encode()
+    return data
+
+
 def install_files(uid, files):
     """Write the agent's private task files as the agent itself (no CHOWN capability needed)."""
     for dest, src in files.items():
@@ -258,7 +267,7 @@ def main():
         for t in threads:
             t.start()
         try:
-            child.stdin.write(stdin_bytes)
+            child.stdin.write(stdin_message(argv, stdin_bytes))
             child.stdin.close()
         except BrokenPipeError:
             pass
