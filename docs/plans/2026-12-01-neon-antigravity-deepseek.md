@@ -1,7 +1,7 @@
 # Gemini 4 Neon via Antigravity CLI, DeepSeek V4 Pro 0813 via pi (2026-12-01)
 
 Two more models for the env1–3 ladder. Gemini runs in Google's own coding agent, Antigravity
-CLI (`agy`), not in pi. DeepSeek runs in pi through OpenRouter, pinned to DeepSeek's own
+CLI (`agy`), not in pi. DeepSeek runs in pi through OpenRouter, pinned to Alibaba's us-east-1
 endpoint.
 
 ## Models
@@ -63,7 +63,8 @@ Checked on boomhauer in a throwaway container against a fake local Gemini endpoi
 - pi 0.73.1's catalog lacks the 0813 release.
 - `condition.PI_CUSTOM_MODELS` writes `~/.pi/agent/models.json` with an OpenRouter custom model.
   - Settings are copied from pi's entry for the previous release.
-  - `compat.openRouterRouting = {"only": ["deepseek"], "allow_fallbacks": false}`, sent as OpenRouter's `provider` field.
+  - `compat.openRouterRouting = {"only": ["alibaba/us-east-1"], "allow_fallbacks": false}`, sent as OpenRouter's `provider` field.
+  - Why not DeepSeek's own endpoint: the OpenRouter account's privacy setting excludes providers that may train on paid prompts, and DeepSeek's is one of them (checked 2026-12-01; all 11 other providers tried pass). Alibaba us-east-1 has the same list price ($0.66 in / $1.98 out per M; cache reads $0.066) and is US-hosted. The user chose it.
 
 ## Goal evaluator key
 

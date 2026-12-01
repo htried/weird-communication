@@ -74,9 +74,10 @@ def agy_call_text(info: dict) -> str:
     return json.dumps(params)
 
 
-def parse_agent(events: list[tuple[float | None, dict]]) -> dict:
+def parse_agent(events: list[tuple[float | None, dict]], agy_args: dict | None = None) -> dict:
     """Normalize Claude stream-json, Codex exec --json, pi --mode json and Antigravity
-    stream-json into steps + final answer."""
+    stream-json into steps + final answer. agy_args: Antigravity's full tool-call arguments by
+    (conversation id, step index), which its stream leaves out for file writes and edits."""
     steps, final = [], ""
     models, fallbacks, model_turns = [], [], 0
     running = {}       # Codex item id -> index of its call step (ids are reused after a resume)
@@ -100,6 +101,8 @@ def parse_agent(events: list[tuple[float | None, dict]]) -> dict:
                         steps.append({"t": t, "kind": "say", "text": txt})
             elif su.get("step_type") == "tool":
                 info = su.get("tool_info") or {}
+                if (agy_args or {}).get(key):
+                    info = {**info, "parameters": agy_args[key]}
                 if key not in agy_tools:
                     # Record the call when it starts: long-running commands may never finish.
                     model_turns += 1
@@ -241,7 +244,10 @@ def codex_image_views(agent_dir: Path) -> list[dict]:
 
 def parse_agent_dir(agent_dir: Path) -> dict:
     """parse_agent on the agent's event stream, plus Codex image views from its saved rollout."""
-    parsed = parse_agent(load_jsonl(agent_dir / "events.jsonl"))
+    agy_args = {}
+    for _, a in load_jsonl(agent_dir / "agy_tool_args.jsonl"):
+        agy_args[(a.get("conversation_id"), a.get("step_index"))] = a.get("args")
+    parsed = parse_agent(load_jsonl(agent_dir / "events.jsonl"), agy_args)
     views = codex_image_views(agent_dir)
     if views:
         steps = parsed["steps"] + views

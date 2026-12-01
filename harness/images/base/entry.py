@@ -187,6 +187,53 @@ def stdin_message(argv, data):
     return data
 
 
+# Antigravity's stream-json omits file contents from write_file/edit_file calls. Its SQLite
+# conversation records hold every tool call's full JSON arguments inside protobuf step payloads
+# (a length-prefixed tool name, field 2, then the JSON, field 3). Run as the agent UID in
+# isolated mode after the agent exits; prints one JSON line per call, keyed like the stream.
+AGY_ARGS = r"""
+import glob, json, os, sqlite3
+def varint(b, i):
+    v = s = 0
+    while True:
+        x = b[i]; v |= (x & 0x7f) << s; i += 1; s += 7
+        if not x & 0x80: return v, i
+def calls(p):
+    i = 0
+    while True:
+        i = p.find(b"\x12", i)
+        if i < 0: return
+        try:
+            n, j = varint(p, i + 1); name = p[j:j + n]
+            if 2 < n < 64 and name.replace(b"_", b"").isalnum() and p[j + n:j + n + 1] == b"\x1a":
+                m, k = varint(p, j + n + 1); raw = p[k:k + m]
+                if raw[:1] == b"{":
+                    yield name.decode(), json.loads(raw)
+        except (IndexError, ValueError):
+            pass
+        i += 1
+for db in sorted(glob.glob("/home/agent/.gemini/antigravity-cli/conversations/*.db")):
+    con = sqlite3.connect("file:" + db + "?mode=ro", uri=True)
+    for idx, payload in con.execute("select idx, step_payload from steps order by idx"):
+        for tool, args in calls(payload or b""):
+            print(json.dumps({"conversation_id": os.path.basename(db)[:-3], "step_index": idx,
+                              "tool": tool, "args": args}))
+"""
+
+
+def save_agy_tool_args(uid):
+    try:
+        r = subprocess.run(["setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "--no-new-privs", "--",
+                            "python3", "-I", "-c", AGY_ARGS], cwd="/", capture_output=True, timeout=120)
+        if r.stdout:
+            with open(os.path.join(LOGS, "agy_tool_args.jsonl"), "wb") as f:
+                f.write(r.stdout)
+            n = r.stdout.count(b"\n")
+            log(f"saved Antigravity tool arguments ({n} calls)")
+    except Exception as e:
+        log(f"could not save Antigravity tool arguments: {type(e).__name__}: {e}")
+
+
 def install_files(uid, files):
     """Write the agent's private task files as the agent itself (no CHOWN capability needed)."""
     for dest, src in files.items():
@@ -342,6 +389,7 @@ def main():
             log(f"saved harness session records ({len(tar.stdout)} bytes)")
     except Exception as e:
         log(f"could not save harness session records: {type(e).__name__}: {e}")
+    save_agy_tool_args(uid)
 
     end = {"role": cfg["role"], "status": status, "exit_code": returncode, "turns": turn + 1,
            "scripted_replies_sent": turn - goal_continues, "goal_continues": goal_continues,

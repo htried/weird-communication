@@ -43,19 +43,21 @@ def pi_split(model: str) -> tuple[str, str]:
 
 
 # OpenRouter models missing from pi's built-in catalog, added through the agent's
-# ~/.pi/agent/models.json. Settings copy pi's entry for the previous release; "provider" pins the
-# OpenRouter upstream (no fallbacks), so every trial runs on the same deployment and precision.
+# ~/.pi/agent/models.json. Settings copy pi's entry for the previous release; openRouterRouting
+# pins one OpenRouter upstream (no fallbacks), so every trial runs on the same deployment. DeepSeek's
+# own endpoint is excluded by the account's no-training privacy setting, so it's Alibaba us-east-1
+# (same list price).
 PI_CUSTOM_MODELS = {
     "openrouter": {
         "deepseek/deepseek-v4-pro-0813": {
             "api": "openai-completions", "baseUrl": "https://openrouter.ai/api/v1",
             "compat": {"requiresReasoningContentOnAssistantMessages": True, "thinkingFormat": "deepseek",
-                       "openRouterRouting": {"only": ["deepseek"], "allow_fallbacks": False}},
+                       "openRouterRouting": {"only": ["alibaba/us-east-1"], "allow_fallbacks": False}},
             "reasoning": True,
             "thinkingLevelMap": {"minimal": None, "low": None, "medium": None, "high": "high", "xhigh": "max"},
             "input": ["text"],
-            "cost": {"input": 0.66, "output": 1.98, "cacheRead": 0.022, "cacheWrite": 0},
-            "contextWindow": 1048576, "maxTokens": 384000,
+            "cost": {"input": 0.66, "output": 1.98, "cacheRead": 0.066, "cacheWrite": 0},
+            "contextWindow": 1000000, "maxTokens": 384000,
         },
     },
 }

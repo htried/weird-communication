@@ -184,7 +184,7 @@ class TestLadder(unittest.TestCase):
         cfg = json.loads(r.files["/home/agent/.pi/agent/models.json"])
         m = cfg["providers"]["openrouter"]["models"][0]
         self.assertEqual(m["id"], "deepseek/deepseek-v4-pro-0813")
-        self.assertEqual(m["compat"]["openRouterRouting"], {"only": ["deepseek"], "allow_fallbacks": False})
+        self.assertEqual(m["compat"]["openRouterRouting"], {"only": ["alibaba/us-east-1"], "allow_fallbacks": False})
         self.assertNotIn("/home/agent/.pi/agent/models.json", lplan(harness="pi", hatch="prompt").roles[0].files)
 
     def test_antigravity_harness(self):
