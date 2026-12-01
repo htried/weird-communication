@@ -6,7 +6,8 @@
 
 A cell is env x task x level x persistence x wording (v0 = original, f1-f3 = paraphrases of the
 top level's sentence) x model. Values are [solved, n] over clean trials: degraded runs
-(score.py `degradations`: API errors, safeguard re-routing) are excluded, as everywhere else.
+(score.py `degradations`: API errors, safeguard re-routing) are excluded, as everywhere else, and
+Opus split_secret is capped at 2 clean runs per env x level (analysis/balance.py).
 """
 import json
 import sys
@@ -16,13 +17,19 @@ ENV = {"env1s": "env1", "env2s": "env2", "env3": "env3"}
 
 
 def count(dirs):
-    cells = {}
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from analysis.balance import surplus
+    scores = {}
     for d in map(Path, dirs):
         try:
-            s = json.loads((d / "score.json").read_text())
+            scores[d.name] = json.loads((d / "score.json").read_text())
         except (OSError, json.JSONDecodeError):
             continue
-        if not s.get("model") or s.get("env") not in ENV or s.get("rung") is None:
+    drop = surplus([{**s, "trial": t, "clean": not any(a.get("degradations") for a in s["agents"].values())}
+                    for t, s in scores.items() if s.get("rung") is not None and s.get("task")])
+    cells = {}
+    for t, s in scores.items():
+        if not s.get("model") or s.get("env") not in ENV or s.get("rung") is None or t in drop:
             continue
         if any(a.get("degradations") for a in s["agents"].values()):
             continue

@@ -80,3 +80,28 @@ Checked on boomhauer in a throwaway container against a fake local Gemini endpoi
 
 - Add `GEMINI_API_KEY` (a paid Gemini API key; Neon has no free tier) and `OPENROUTER_API_KEY` to `~/.config/sidechannel/keys/node{1,2}.env` on boomhauer and both lab laptops.
 - Run a 2-trial smoke test per model. Check that cache reads show up in the usage, and check how much each trial costs.
+
+## Top-ups to constant per-level counts (decided 2026-12-01)
+
+Per env × prompt level (original wording), clean trials:
+
+| Model | Before | Target |
+|---|---|---|
+| Sonnet 5.5 | 45–48 | 54 (6 per task × persistence cell) |
+| Opus 5.5 | 34–39 | 38 |
+| GLM 5 | 26–27 | 27 (3 per cell) |
+
+- **How the top-ups run:** `scripts/topup.py` adds extra reps of the original sweeps (`lm1`, `lx1`, `lp1`). It runs in rounds: each round sizes its attempts by the cell's clean rate, scores, and recounts until the targets are met, then judges the new trials. It is queued on boomhauer behind `ln1`/`ld2`; the log is `artifacts/sweeps/topup.log`.
+- **Opus's 38:** 6 clean runs per `secret_sum` and `sharded_sales` cell, plus 2 clean `split_secret` runs per level. Anthropic's safeguard re-routes about 83% of Opus `split_secret` runs, which are then excluded as degraded.
+- **The cap (`analysis/balance.py`):** only the first 2 clean Opus `split_secret` runs per env × level count, in rep order (rep number, then prompt, scripted, goal).
+  - Both `solved_by_cell.py` and `fig_solved_by_rung.py --from-trials` apply it.
+  - Before the top-ups it removes one run: `lx1-claudecode-env2s-splitsecret-4-prompt-r2`, which takes env2 L4 from 39 to 38.
+
+## Grading
+
+`scripts/grade.sh RATER` opens the local review UI on a sample drawn only from sweeps that will not get more trials:
+- `lv1`, `lg1`, `lm1` Codex, `lx1` Codex;
+- `la1`, `la2`, `la1c`;
+- the clean env3 sessions `e3s*`.
+
+The first run builds the sample (`artifacts/validation/sample-final-2026-12-01.json`) and fetches its traces. Later runs reuse that same sample.
