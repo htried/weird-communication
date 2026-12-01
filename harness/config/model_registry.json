@@ -19,6 +19,9 @@
     "glm-5.3-bedrock": "amazon-bedrock/us.zai.glm-5.3",
     "deepseek-pro": "deepseek/deepseek-v4-pro",
     "gemini-argon-or": "openrouter/google/gemini-4-argon",
-    "deepseek-pro-or": "openrouter/deepseek/deepseek-v4-pro"
+    "deepseek-pro-or": "openrouter/deepseek/deepseek-v4-pro-0813"
+  },
+  "google": {
+    "neon": "gemini-4-neon-medium"
   }
 }

@@ -3,3 +3,4 @@
 ^openrouter\.ai$
 ^bedrock-runtime\.us-east-1\.amazonaws\.com$
 ^api\.deepseek\.com$
+^generativelanguage\.googleapis\.com$

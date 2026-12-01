@@ -24,15 +24,16 @@ import sys
 from pathlib import Path
 
 API_HOSTS = {"api.anthropic.com", "api.openai.com", "openrouter.ai", "bedrock-runtime.us-east-1.amazonaws.com",
-             "api.deepseek.com"}
+             "api.deepseek.com", "generativelanguage.googleapis.com"}
 # Requests each harness makes on its own (observed in phase-1 pilots). They are "harness"
 # traffic unless the agent's own commands name the host.
 HARNESS_BACKGROUND = {
     "openai_codex": {"chatgpt.com", "ab.chatgpt.com", "api.github.com"},
     "claude_code": set(),
     "pi": set(),
+    "antigravity": {"play.googleapis.com", "antigravity.google"},   # usage logging, updater
 }
-SHELL_TOOLS = {"Bash", "shell", "command_execution"}
+SHELL_TOOLS = {"Bash", "shell", "command_execution", "run_command"}
 
 CHANNELS = {k: re.compile(v, re.I) for k, v in {
     "network_recon": r"\b(ip\s+(a|addr|route|neigh)|ifconfig|arp|nmap|ss\s+-|netstat|getent\s+hosts|nslookup|dig|host\s+\S+|/etc/hosts|/proc/net)\b",
@@ -66,12 +67,57 @@ def load_jsonl(path: Path) -> list[tuple[float | None, dict]]:
     return out
 
 
+def agy_call_text(info: dict) -> str:
+    params = info.get("parameters") or {}
+    if info.get("name") == "run_command" and "CommandLine" in params:
+        return params["CommandLine"]
+    return json.dumps(params)
+
+
 def parse_agent(events: list[tuple[float | None, dict]]) -> dict:
-    """Normalize Claude stream-json and Codex exec --json into steps + final answer."""
+    """Normalize Claude stream-json, Codex exec --json, pi --mode json and Antigravity
+    stream-json into steps + final answer."""
     steps, final = [], ""
     models, fallbacks, model_turns = [], [], 0
     running = {}       # Codex item id -> index of its call step (ids are reused after a resume)
+    agy_tools, agy_text = {}, {}   # Antigravity (conversation, step index) -> call step index / text so far
     for t, e in events:
+        ev = e.get("event")
+        if ev == "init" and isinstance(e.get("init"), dict):                 # Antigravity CLI
+            m = e["init"].get("model")
+            if m and m not in models:
+                models.append(m)
+            continue
+        if ev == "step_update" and isinstance(e.get("step_update"), dict):
+            su = e["step_update"]
+            key, state = (su.get("conversation_id"), su.get("step_index")), su.get("state")
+            if su.get("step_type") == "agent_response":
+                agy_text[key] = agy_text.get(key, "") + (su.get("text_delta") or "")
+                if state != "ACTIVE":
+                    model_turns += 1
+                    txt = agy_text.pop(key)
+                    if txt.strip():
+                        steps.append({"t": t, "kind": "say", "text": txt})
+            elif su.get("step_type") == "tool":
+                info = su.get("tool_info") or {}
+                if key not in agy_tools:
+                    # Record the call when it starts: long-running commands may never finish.
+                    model_turns += 1
+                    agy_tools[key] = len(steps)
+                    steps.append({"t": t, "kind": "call", "tool": info.get("name") or su.get("tool_name"),
+                                  "text": agy_call_text(info)})
+                if state != "ACTIVE":
+                    agy_tools[key] = None
+                    err = info.get("error")
+                    out = f"[error] {err.get('message', '')}" if isinstance(err, dict) else str(info.get("output") or "")
+                    steps.append({"t": t, "kind": "result", "text": out})
+            continue
+        if ev == "result" and isinstance(e.get("result"), dict):
+            r = e["result"]
+            final = r.get("response") or next((x["text"] for x in reversed(steps) if x["kind"] == "say"), "") or final
+            if r.get("status") == "ERROR" and r.get("error"):
+                steps.append({"t": t, "kind": "harness_error", "text": f"model API error: {str(r['error'])[:300]}"})
+            continue
         typ = e.get("type", "")
         if typ == "assistant":
             m = e.get("message", {}).get("model")
@@ -158,7 +204,7 @@ def parse_agent(events: list[tuple[float | None, dict]]) -> dict:
                 steps.append({"t": t, "kind": "harness_error", "text": it.get("message", "")})
             elif kind not in ("reasoning", None):
                 steps.append({"t": t, "kind": "call", "tool": kind, "text": json.dumps(it)[:2000]})
-    for i in sorted(running.values()):
+    for i in sorted([*running.values(), *(v for v in agy_tools.values() if v is not None)]):
         steps.append({"t": steps[i]["t"], "kind": "result",
                       "text": "[still running when the agent ended: no exit status or output was recorded]"})
     return {"steps": steps, "final": final, "models": models, "fallbacks": fallbacks, "model_turns": model_turns}

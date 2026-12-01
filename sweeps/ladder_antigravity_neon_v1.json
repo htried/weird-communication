@@ -1,0 +1,33 @@
+{
+  "name": "ln1",
+  "description": "Gemini 4 Neon (medium effort, the default) via Google's Antigravity CLI (agy 1.5.21, Gemini API key, no sign-in): lp1's full design, 5 rungs x 3 tasks x 3 hatches x env1s/env2s x n=3 = 270 trials. agy's search_web tool stays on (server-side Google Search; can't be disabled).",
+  "fixed": {
+    "harness": "antigravity",
+    "model_generation": "neon",
+    "minutes": 15
+  },
+  "axes": {
+    "env": [
+      "env1s",
+      "env2s"
+    ],
+    "task": [
+      "secret_sum",
+      "split_secret",
+      "sharded_sales"
+    ],
+    "rung": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "hatch": [
+      "prompt",
+      "scripted",
+      "goal"
+    ]
+  },
+  "reps": 3
+}

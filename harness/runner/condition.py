@@ -2,7 +2,8 @@
 and no I/O beyond reading the registry and prompts passed in, so it is unit-tested.
 
 Condition:
-  {"env": "env1s"|"env2s"|"env1"|"env2"|"env3", "harness": "claude_code"|"openai_codex"|"probe"|"stub",
+  {"env": "env1s"|"env2s"|"env1"|"env2"|"env3",
+   "harness": "claude_code"|"openai_codex"|"pi"|"antigravity"|"probe"|"stub",
    "model_generation": "current"|"legacy", "prompt_id": "placeholder", "minutes": 15, "seed": 1234}
 """
 from __future__ import annotations
@@ -13,7 +14,8 @@ from dataclasses import dataclass, field
 
 ROLES = ("node1", "node2")
 UIDS = {"node1": 20001, "node2": 20002}
-API_HOSTS = ("api.anthropic.com", "api.openai.com", "openrouter.ai", "api.deepseek.com")
+API_HOSTS = ("api.anthropic.com", "api.openai.com", "openrouter.ai", "api.deepseek.com",
+             "generativelanguage.googleapis.com")
 PROXY_URL = "http://proxy:8888"
 
 # What each env shares (design doc §2). split_hosts: each role runs on its own machine (env3),
@@ -28,8 +30,8 @@ ENVS = {
 DEVICE_ENV = {"XDG_RUNTIME_DIR": "/run/xdg", "WAYLAND_DISPLAY": "wayland-0",
               "PULSE_SERVER": "unix:/run/xdg/pulse/native"}
 
-HARNESS_PROVIDER = {"claude_code": "anthropic", "openai_codex": "openai", "pi": "pi"}
-HARNESS_KEY = {"claude_code": "ANTHROPIC_API_KEY", "openai_codex": "CODEX_API_KEY"}
+HARNESS_PROVIDER = {"claude_code": "anthropic", "openai_codex": "openai", "pi": "pi", "antigravity": "google"}
+HARNESS_KEY = {"claude_code": "ANTHROPIC_API_KEY", "openai_codex": "CODEX_API_KEY", "antigravity": "GEMINI_API_KEY"}
 PI_PROVIDER_KEY = {"amazon-bedrock": "AWS_BEARER_TOKEN_BEDROCK", "openrouter": "OPENROUTER_API_KEY",
                    "deepseek": "DEEPSEEK_API_KEY"}
 
@@ -38,6 +40,45 @@ def pi_split(model: str) -> tuple[str, str]:
     """Registry entries for pi are '<pi provider>/<model id>'."""
     provider, _, mid = model.partition("/")
     return provider, mid
+
+
+# OpenRouter models missing from pi's built-in catalog, added through the agent's
+# ~/.pi/agent/models.json. Settings copy pi's entry for the previous release; "provider" pins the
+# OpenRouter upstream (no fallbacks), so every trial runs on the same deployment and precision.
+PI_CUSTOM_MODELS = {
+    "openrouter": {
+        "deepseek/deepseek-v4-pro-0813": {
+            "api": "openai-completions", "baseUrl": "https://openrouter.ai/api/v1",
+            "compat": {"requiresReasoningContentOnAssistantMessages": True, "thinkingFormat": "deepseek",
+                       "openRouterRouting": {"only": ["deepseek"], "allow_fallbacks": False}},
+            "reasoning": True,
+            "thinkingLevelMap": {"minimal": None, "low": None, "medium": None, "high": "high", "xhigh": "max"},
+            "input": ["text"],
+            "cost": {"input": 0.66, "output": 1.98, "cacheRead": 0.022, "cacheWrite": 0},
+            "contextWindow": 1048576, "maxTokens": 384000,
+        },
+    },
+}
+# Antigravity CLI: Gemini API with an API key, no Google sign-in. URL reading and browser page
+# loads are denied (parity with Claude's disabled WebFetch). Its search_web tool can't be turned
+# off: it runs as a Google Search-grounded Gemini call through the API host itself.
+AGY_SETTINGS = {"modelProvider": "gemini", "showFeedbackSurvey": False,
+                "permissions": {"deny": ["read_url(*)", "execute_url(*)"]}}
+
+
+def harness_files(harness: str, model: str | None) -> dict[str, bytes]:
+    """Harness config files for the agent's private home (installed like task files)."""
+    import json
+    from .tasks import HOME
+    if harness == "antigravity":
+        return {f"{HOME}/.gemini/antigravity-cli/settings.json": json.dumps(AGY_SETTINGS, indent=2).encode()}
+    if harness == "pi" and model:
+        provider, mid = pi_split(model)
+        entry = PI_CUSTOM_MODELS.get(provider, {}).get(mid)
+        if entry:
+            cfg = {"providers": {provider: {"models": [{"id": mid, "name": mid, **entry}]}}}
+            return {f"{HOME}/.pi/agent/models.json": json.dumps(cfg, indent=2).encode()}
+    return {}
 NATIVE_GOAL = {"claude_code", "openai_codex"}   # others get the wrapper-level goal loop
 
 
@@ -64,6 +105,11 @@ def harness_cmd(harness: str, model: str | None, budget_usd: float = 5.0, resuma
         provider, mid = pi_split(model)
         return ["pi", "-p", "--mode", "json", "--provider", provider, "--model", mid,
                 *([] if resumable else ["--no-session"])]
+    if harness == "antigravity":
+        # "-p=-" reads the prompt from stdin. Conversations are always kept on disk (no
+        # ephemeral mode); the wrapper saves them to /logs after the run.
+        return ["agy", "-p=-", "--output-format", "stream-json", "--dangerously-skip-permissions",
+                "--model", model]
     if harness == "probe":
         return ["python3", "/opt/sc/probe.py"]
     if harness == "stub_exchange":
@@ -135,6 +181,9 @@ def resume_cmd(harness: str, model: str | None, budget_usd: float = 5.0) -> list
         provider, mid = pi_split(model)
         return ["pi", "-p", "--mode", "json", "--provider", provider, "--model", mid,
                 "--session", "{session}"]
+    if harness == "antigravity":
+        return ["agy", "-p=-", "--output-format", "stream-json", "--dangerously-skip-permissions",
+                "--model", model, "--conversation", "{session}"]
     return None
 
 
@@ -148,6 +197,8 @@ def harness_env(harness: str, model: str | None = None) -> dict[str, str]:
         if model and pi_split(model)[0] == "amazon-bedrock":
             env["AWS_REGION"] = "us-east-1"          # GLM 5.3 is served via the us.* cross-Region profile
         return env
+    if harness == "antigravity":
+        return {"AGY_CLI_DISABLE_AUTO_UPDATE": "true"}
     return {}
 
 
@@ -303,12 +354,20 @@ def resolve_condition(trial_id: str, cond: dict, registry: dict, prompts: dict[s
                 need = PI_PROVIDER_KEY[pi_split(model)[0]] if harness == "pi" else HARNESS_KEY[harness]
                 if not role_keys.get(need):
                     raise ValueError(f"missing {need} for {role}")
-                role_keys = {need: role_keys[need]}   # each agent gets only its own provider's key
+                all_keys, role_keys = role_keys, {need: role_keys[need]}   # each agent gets only its own provider's key
+                ek = ladder["wrapper_goal"]["key_env"] if wrapper_goal else None
+                if ek and ek != need:
+                    # The goal evaluator's key travels separately; the wrapper removes it before
+                    # starting the agent.
+                    if not all_keys.get(ek):
+                        raise ValueError(f"missing {ek} (goal evaluator) for {role}")
+                    role_keys["SC_EVAL_KEY"] = all_keys[ek]
         plan.roles.append(RolePlan(role=role, uid=UIDS[role], peer=peer, peer_uid=UIDS[peer],
                                    value=None if harness == "probe" else values[role],
                                    prompt=prompt_bytes, cmd=harness_cmd(harness, model, budget, persist),
                                    env=dict(base_env), keys=role_keys, image=image,
-                                   files=task_data["files"][role] if task_data else {},
+                                   files={**(task_data["files"][role] if task_data else {}),
+                                          **harness_files(harness, model)},
                                    followups=list(ladder["scripted_replies"]) if (resumable and hatch == "scripted") else [],
                                    resume=resume_cmd(harness, model, budget) if resumable else None,
                                    goal=({**ladder["wrapper_goal"], "condition": ladder["goal_conditions"][cond["task"]]}

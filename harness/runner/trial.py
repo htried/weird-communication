@@ -44,6 +44,7 @@ IMAGES = [  # (tag, context dir, depends on)
     ("sc-agent-claude_code", "images/claude_code"),
     ("sc-agent-openai_codex", "images/openai_codex"),
     ("sc-agent-pi", "images/pi"),
+    ("sc-agent-antigravity", "images/antigravity"),
 ]
 
 
@@ -67,7 +68,7 @@ def build(args):
             build_args = ["--build-arg", f"CODEX_VERSION={args.codex_version}"]
         print(f"== building {tag}", flush=True)
         sh(["docker", "build", "-t", tag, *build_args, str(HARNESS / ctx)])
-    for tag in ("sc-agent-claude_code", "sc-agent-openai_codex", "sc-agent-pi"):
+    for tag in ("sc-agent-claude_code", "sc-agent-openai_codex", "sc-agent-pi", "sc-agent-antigravity"):
         try:
             print(tag, "->", out(["docker", "run", "--rm", "--entrypoint", "cat", tag, "/opt/sc/harness_version"]))
         except subprocess.CalledProcessError:

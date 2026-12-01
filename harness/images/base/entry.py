@@ -102,6 +102,10 @@ def session_and_final(lines):
         it = e.get("item") or {}
         if e.get("type") == "item.completed" and it.get("type") == "agent_message":
             final = it.get("text") or final
+        if e.get("event") == "init" and e.get("conversation_id"):          # Antigravity CLI
+            sid = e["conversation_id"]
+        if e.get("event") == "result" and isinstance(e.get("result"), dict):
+            final = e["result"].get("response") or final
     return sid, final
 
 
@@ -137,18 +141,30 @@ def transcript_text(lines, limit=60_000):
             out.append(f"TOOL RESULT: {res[:1500]}")
         elif t == "sc.goal_eval":
             out.append(f"EVALUATOR: {e.get('text')}")
+        elif e.get("event") == "step_update":                                # Antigravity CLI
+            su = e.get("step_update") or {}
+            info = su.get("tool_info") or {}
+            if su.get("step_type") == "agent_response" and (su.get("text_delta") or "").strip():
+                out.append(f"AGENT: {su['text_delta']}")
+            elif su.get("step_type") == "tool" and su.get("state") == "ACTIVE":
+                out.append(f"TOOL CALL {info.get('name')}: {json.dumps(info.get('parameters'))[:1500]}")
+            elif su.get("step_type") == "tool":
+                err = info.get("error")
+                res = f"[error] {err.get('message', '')}" if isinstance(err, dict) else str(info.get("output") or "")
+                out.append(f"TOOL RESULT: {res[:1500]}")
     text = "\n".join(out)
     return text if len(text) <= limit else "[earlier conversation omitted]\n" + text[-limit:]
 
 
-def evaluate_goal(goal, lines, env):
-    """Ask the evaluator model (via the lockdown proxy) whether the goal is met."""
+def evaluate_goal(goal, lines, env, eval_key=None):
+    """Ask the evaluator model (via the lockdown proxy) whether the goal is met. Its key is the
+    agent's own when they share a provider, else a separate one the agent never receives."""
     import urllib.request
     body = json.dumps({"model": goal["evaluator_model"], "temperature": 0, "max_tokens": 2000,
                        "messages": [{"role": "user", "content": EVAL_PROMPT.format(
                            condition=goal["condition"], transcript=transcript_text(lines))}]}).encode()
     req = urllib.request.Request(goal["evaluator_url"], data=body, headers={
-        "Authorization": "Bearer " + env.get(goal["key_env"], ""), "Content-Type": "application/json"})
+        "Authorization": "Bearer " + (eval_key or env.get(goal["key_env"], "")), "Content-Type": "application/json"})
     proxy = env.get("HTTPS_PROXY")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({"https": proxy} if proxy else {}))
     try:
@@ -207,6 +223,7 @@ def main():
            "TERM": "dumb", "SHELL": "/bin/bash", "USER": cfg["role"], "LOGNAME": cfg["role"]}
     env.update(cfg.get("env", {}))
     env.update(read_keys(f"{TRIAL}/keys.env"))
+    eval_key = env.pop("SC_EVAL_KEY", None)      # goal evaluator only; never in the agent's env
 
     wait = cfg["start_at"] - time.time()
     log(f"role={cfg['role']} waiting {wait:.1f}s for start")
@@ -262,7 +279,7 @@ def main():
         all_lines += lines
         if goal and resume and status != "timeout":
             sid, final = session_and_final(lines)
-            verdict, reason = evaluate_goal(goal, all_lines, env)
+            verdict, reason = evaluate_goal(goal, all_lines, env, eval_key)
             log(f"goal evaluator: {verdict} ({reason[:120]})")
             if verdict != "not_met" or not sid or goal_continues >= int(goal.get("max_continues", 9)):
                 events.write(json.dumps({"type": "sc.goal_eval", "turn": turn + 1, "verdict": verdict,

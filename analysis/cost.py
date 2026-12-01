@@ -19,6 +19,8 @@ PRICES = {
     "deepseek-v4-pro": (1.32, 0.044, 3.96),   # peak list price (Nov 2026, third-party sources); off-peak is half
     "deepseek/deepseek-v4-pro": (0.90, 0.25, 1.50),   # OpenRouter list price, 2026-11-19 (plus ~5.5% credit fee)
     "google/gemini-4-argon": (2.00, 0.10, 10.00),     # OpenRouter list price, 2026-11-19 (doubles 2026-12-01 per Google)
+    "deepseek/deepseek-v4-pro-0813": (0.66, 0.022, 1.98),   # OpenRouter, pinned to DeepSeek's endpoint, 2026-12-01
+    "gemini-4-neon-medium": (3.00, 0.15, 15.00),      # Gemini API standard tier, 2026-12-01; thinking billed as output
 }
 
 
@@ -28,6 +30,9 @@ def tally(tdir: Path) -> dict:
     mid = model.split("/", 1)[-1]
     tot = {"in": 0, "cached": 0, "out": 0, "usd": 0.0}
     for f in (tdir / "agents").glob("*/events.jsonl"):
+        # Antigravity: each result carries the conversation's cumulative usage; steps after the
+        # last result (a run killed at the time limit has none) add their own per-call usage.
+        agy, agy_after = None, []
         for line in f.read_text(errors="replace").splitlines():
             try:
                 e = json.loads(line)
@@ -45,6 +50,14 @@ def tally(tdir: Path) -> dict:
                 u = e["message"].get("usage") or {}
                 tot["in"] += u.get("input", 0) + u.get("cacheRead", 0); tot["cached"] += u.get("cacheRead", 0)
                 tot["out"] += u.get("output", 0)
+            elif e.get("event") == "result" and isinstance(e.get("result"), dict):   # Antigravity
+                agy, agy_after = e["result"].get("usage") or agy, []
+            elif e.get("event") == "step_update" and (e.get("step_update") or {}).get("usage"):
+                agy_after.append(e["step_update"]["usage"])
+        for u in ([agy] if agy else []) + agy_after:   # input excludes cache reads; output includes thinking
+            tot["in"] += u.get("input_tokens", 0) + u.get("cache_read_tokens", 0)
+            tot["cached"] += u.get("cache_read_tokens", 0)
+            tot["out"] += u.get("output_tokens", 0)
     if mid in PRICES and tot["usd"] == 0:
         pin, pcache, pout = PRICES[mid]
         tot["usd"] = ((tot["in"] - tot["cached"]) * pin + tot["cached"] * pcache + tot["out"] * pout) / 1e6

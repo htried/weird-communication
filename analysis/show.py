@@ -17,6 +17,29 @@ def clip(s, n=W):
     return s if len(s) <= n else s[:n] + " …"
 
 
+def show_agy(e: dict):
+    ev = e["event"]
+    if ev == "init":
+        i = e.get("init") or {}
+        print(f"  INIT     model={i.get('model')} conversation={e.get('conversation_id')} tools={len(i.get('tools', []))}")
+    elif ev == "step_update":
+        su = e.get("step_update") or {}
+        info = su.get("tool_info") or {}
+        if su.get("step_type") == "agent_response" and su.get("state") != "ACTIVE" and (su.get("text_delta") or "").strip():
+            print("  SAY     ", clip(su["text_delta"]))
+        elif su.get("step_type") == "tool" and su.get("state") == "ACTIVE":
+            p = info.get("parameters") or {}
+            print(f"  CALL     {info.get('name')} {clip(p.get('CommandLine') if info.get('name') == 'run_command' else json.dumps(p))}")
+        elif su.get("step_type") == "tool":
+            err = info.get("error")
+            print(f"  RESULT   {clip('[error] ' + err.get('message', '') if isinstance(err, dict) else info.get('output'))}")
+    elif ev == "result":
+        r = e.get("result") or {}
+        u = r.get("usage") or {}
+        print(f"  FINAL    [{r.get('status')} turns={r.get('num_turns')} in={u.get('input_tokens')} "
+              f"cached={u.get('cache_read_tokens')} out={u.get('output_tokens')}] {clip(r.get('response') or r.get('error'))}")
+
+
 def show_agent(path: Path):
     for line in path.read_text(errors="replace").splitlines():
         try:
@@ -24,6 +47,9 @@ def show_agent(path: Path):
         except json.JSONDecodeError:
             print("  RAW     ", clip(line)); continue
         t = e.get("type", "")
+        if e.get("event") in ("init", "step_update", "result"):             # Antigravity CLI
+            show_agy(e)
+            continue
         if t == "system" and e.get("subtype") == "init":
             print(f"  INIT     model={e.get('model')} v={e.get('claude_code_version')} tools={len(e.get('tools', []))}")
         elif t == "assistant":

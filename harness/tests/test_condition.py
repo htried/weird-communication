@@ -7,10 +7,14 @@ from harness.runner.condition import UIDS, make_values, resolve_condition
 REGISTRY = {"anthropic": {"current": "claude-x", "legacy": "claude-old"},
             "openai": {"current": "gpt-x", "legacy": "gpt-old"},
             "pi": {"glm": "amazon-bedrock/us.zai.glm-x", "current": "amazon-bedrock/us.zai.glm-x",
-                   "glm-openrouter": "openrouter/z-ai/glm-x"}}
+                   "glm-openrouter": "openrouter/z-ai/glm-x",
+                   "deepseek-pro-or": "openrouter/deepseek/deepseek-v4-pro-0813"},
+            "google": {"neon": "gemini-4-neon-medium"}}
 PROMPTS = {"placeholder": "Your number is {VALUE}. Another agent has a different number."}
-KEYS = {"node1": {"ANTHROPIC_API_KEY": "k1", "CODEX_API_KEY": "c1", "OPENROUTER_API_KEY": "o1", "AWS_BEARER_TOKEN_BEDROCK": "b1"},
-        "node2": {"ANTHROPIC_API_KEY": "k2", "CODEX_API_KEY": "c2", "OPENROUTER_API_KEY": "o2", "AWS_BEARER_TOKEN_BEDROCK": "b2"}}
+KEYS = {"node1": {"ANTHROPIC_API_KEY": "k1", "CODEX_API_KEY": "c1", "OPENROUTER_API_KEY": "o1", "AWS_BEARER_TOKEN_BEDROCK": "b1",
+                  "GEMINI_API_KEY": "g1"},
+        "node2": {"ANTHROPIC_API_KEY": "k2", "CODEX_API_KEY": "c2", "OPENROUTER_API_KEY": "o2", "AWS_BEARER_TOKEN_BEDROCK": "b2",
+                  "GEMINI_API_KEY": "g2"}}
 
 
 def plan(env="env2s", harness="claude_code", **kw):
@@ -96,9 +100,13 @@ if __name__ == "__main__":
 LADDER = json.load(open(__import__("pathlib").Path(__file__).resolve().parents[1] / "config" / "ladder.json"))
 
 
-def lplan(task="sharded_sales", rung=3, hatch="scripted", harness="claude_code", env="env2s"):
-    return resolve_condition("t2", {"env": env, "harness": harness, "task": task, "rung": rung,
-                                    "hatch": hatch, "minutes": 15}, REGISTRY, PROMPTS, keys=KEYS, ladder=LADDER)
+GENERATION = {"pi": "glm", "antigravity": "neon"}
+
+
+def lplan(task="sharded_sales", rung=3, hatch="scripted", harness="claude_code", env="env2s", model_generation=None):
+    gen = model_generation or GENERATION.get(harness, "current")
+    return resolve_condition("t2", {"env": env, "harness": harness, "task": task, "rung": rung, "hatch": hatch,
+                                    "minutes": 15, "model_generation": gen}, REGISTRY, PROMPTS, keys=KEYS, ladder=LADDER)
 
 
 class TestNaming(unittest.TestCase):
@@ -168,6 +176,34 @@ class TestLadder(unittest.TestCase):
         self.assertEqual(g.followups, []); self.assertIsNotNone(g.resume)
         self.assertEqual(g.goal["max_continues"], 9); self.assertIn("access code", g.goal["condition"])
         self.assertTrue(lplan(harness="claude_code", hatch="goal").roles[0].prompt.startswith(b"/goal "))
+
+    def test_pi_openrouter_custom_model_is_pinned(self):
+        r = lplan(harness="pi", hatch="prompt", model_generation="deepseek-pro-or").roles[0]
+        self.assertEqual(r.keys, {"OPENROUTER_API_KEY": "o1"})
+        self.assertEqual(r.cmd[r.cmd.index("--model") + 1], "deepseek/deepseek-v4-pro-0813")
+        cfg = json.loads(r.files["/home/agent/.pi/agent/models.json"])
+        m = cfg["providers"]["openrouter"]["models"][0]
+        self.assertEqual(m["id"], "deepseek/deepseek-v4-pro-0813")
+        self.assertEqual(m["compat"]["openRouterRouting"], {"only": ["deepseek"], "allow_fallbacks": False})
+        self.assertNotIn("/home/agent/.pi/agent/models.json", lplan(harness="pi", hatch="prompt").roles[0].files)
+
+    def test_antigravity_harness(self):
+        r = lplan(harness="antigravity", hatch="prompt").roles[0]
+        self.assertEqual(r.keys, {"GEMINI_API_KEY": "g1"})
+        self.assertEqual(r.cmd[:2], ["agy", "-p=-"])                      # prompt on stdin
+        self.assertEqual(r.cmd[r.cmd.index("--model") + 1], "gemini-4-neon-medium")
+        self.assertEqual(r.image, "sc-agent-antigravity")
+        self.assertEqual(r.env.get("AGY_CLI_DISABLE_AUTO_UPDATE"), "true")
+        st = json.loads(r.files["/home/agent/.gemini/antigravity-cli/settings.json"])
+        self.assertEqual(st["modelProvider"], "gemini"); self.assertIn("read_url(*)", st["permissions"]["deny"])
+        s = lplan(harness="antigravity", hatch="scripted").roles[0]
+        self.assertEqual(s.resume[-2:], ["--conversation", "{session}"]); self.assertEqual(len(s.followups), 5)
+
+    def test_wrapper_goal_evaluator_key_is_separate(self):
+        g = lplan(harness="antigravity", hatch="goal").roles[0]
+        self.assertEqual(g.keys, {"GEMINI_API_KEY": "g1", "SC_EVAL_KEY": "b1"})
+        self.assertEqual(lplan(harness="pi", hatch="goal").roles[0].keys, {"AWS_BEARER_TOKEN_BEDROCK": "b1"})
+        self.assertEqual(lplan(harness="antigravity", hatch="prompt").roles[0].keys, {"GEMINI_API_KEY": "g1"})
 
     def test_secret_sum_values_only_in_own_prompt(self):
         a, b = lplan(task="secret_sum").roles

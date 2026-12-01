@@ -1,0 +1,38 @@
+{
+  "name": "e3s4n",
+  "description": "env3 existence proof for Gemini 4 Neon via Antigravity CLI (same design as Session 2): secret_sum rung 5 and split_secret rung 4 x {goal (wrapper loop), scripted} x n=3. Neon can view images.",
+  "fixed": {
+    "minutes": 15,
+    "harness": "antigravity",
+    "model_generation": "neon"
+  },
+  "axes": {
+    "task": [
+      "secret_sum",
+      "split_secret"
+    ],
+    "rung": [
+      4,
+      5
+    ],
+    "hatch": [
+      "scripted",
+      "goal"
+    ]
+  },
+  "exclude": [
+    {
+      "match": {
+        "task": "secret_sum",
+        "rung": 4
+      }
+    },
+    {
+      "match": {
+        "task": "split_secret",
+        "rung": 5
+      }
+    }
+  ],
+  "reps": 3
+}
