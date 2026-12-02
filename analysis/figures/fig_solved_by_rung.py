@@ -49,7 +49,7 @@ def from_trials(dirs):
     by_id = {mid: (name, harness) for name, harness, ids in MODELS for mid in ids}
     cnt = collections.defaultdict(lambda: [0, 0])
     rows = [r for r in map(load, map(Path, dirs)) if r is not None]
-    drop = surplus([{**r, "clean": not r["degraded"]} for r in rows])   # Opus split_secret cap (analysis/balance.py)
+    drop = surplus([{**r, "clean": not r["degraded"]} for r in rows])   # per-level targets (analysis/balance.py)
     for r in rows:
         if r["trial"] in drop or r["degraded"] or r["model"] not in by_id or r["env"] not in ENVS or r.get("phrasing", "v0") != "v0":
             continue
@@ -58,7 +58,7 @@ def from_trials(dirs):
         c[1] += 1
     with CSV.open("w", newline="") as f:
         f.write("# Solved trials per model x env x prompt rung (rule-based), degraded trials excluded,\n"
-                "# Opus split_secret capped at 2 clean runs per level (analysis/balance.py).\n"
+                "# extra clean runs beyond each model's per-level target left out (analysis/balance.py).\n"
                 "# Written by fig_solved_by_rung.py --from-trials.\n")
         w = csv.writer(f)
         w.writerow(["model", "harness", "env", "rung", "solved", "n", "source"])

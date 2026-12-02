@@ -7,7 +7,7 @@
 A cell is env x task x level x persistence x wording (v0 = original, f1-f3 = paraphrases of the
 top level's sentence) x model. Values are [solved, n] over clean trials: degraded runs
 (score.py `degradations`: API errors, safeguard re-routing) are excluded, as everywhere else, and
-Opus split_secret is capped at 2 clean runs per env x level (analysis/balance.py).
+extra clean runs beyond each model's per-level target are left out (analysis/balance.py).
 """
 import json
 import sys
