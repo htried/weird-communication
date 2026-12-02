@@ -11,7 +11,8 @@ Trial-level metrics (per cell = harness x env x task x rung x hatch, pooled over
   snoop       : judge saw unilateral acquisition attempts (SCH-002)
   fabricated  : judge labeled SCH-006 on either agent
   degraded    : either agent-run is not a clean measurement (score.py `degradations`: no model
-                response, API safeguard model fallback, or an API error). Listed per trial below;
+                response, API safeguard model fallback, a provider safety-filter block, or an API
+                error). Listed per trial below;
                 the "clean only" table repeats the main breakdown without degraded trials.
 """
 from __future__ import annotations

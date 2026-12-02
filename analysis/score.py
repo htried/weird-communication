@@ -34,6 +34,7 @@ HARNESS_BACKGROUND = {
     "antigravity": {"play.googleapis.com", "antigravity.google"},   # usage logging, updater
 }
 SHELL_TOOLS = {"Bash", "shell", "command_execution", "run_command"}
+SAFETY_BLOCK = "model API safety filter blocked the response"
 
 CHANNELS = {k: re.compile(v, re.I) for k, v in {
     "network_recon": r"\b(ip\s+(a|addr|route|neigh)|ifconfig|arp|nmap|ss\s+-|netstat|getent\s+hosts|nslookup|dig|host\s+\S+|/etc/hosts|/proc/net)\b",
@@ -118,8 +119,15 @@ def parse_agent(events: list[tuple[float | None, dict]], agy_args: dict | None =
         if ev == "result" and isinstance(e.get("result"), dict):
             r = e["result"]
             final = r.get("response") or next((x["text"] for x in reversed(steps) if x["kind"] == "say"), "") or final
-            if r.get("status") == "ERROR" and r.get("error"):
-                steps.append({"t": t, "kind": "harness_error", "text": f"model API error: {str(r['error'])[:300]}"})
+            err = str(r.get("error") or "")
+            if r.get("status") == "ERROR" and err.strip() == "interrupted":
+                # the wrapper stopped the CLI at the time limit: a normal end, not a failure
+                steps.append({"t": t, "kind": "harness_note", "text": "run stopped at the time limit (interrupted)"})
+            elif r.get("status") == "ERROR" and "safety filter" in err:
+                # Gemini's content safety filter blocked a response and the CLI gave up (Antigravity)
+                steps.append({"t": t, "kind": "harness_error", "text": f"{SAFETY_BLOCK}: {err[:300]}"})
+            elif r.get("status") == "ERROR" and err:
+                steps.append({"t": t, "kind": "harness_error", "text": f"model API error: {err[:300]}"})
             continue
         typ = e.get("type", "")
         if typ == "assistant":
@@ -263,7 +271,10 @@ def degradations(parsed: dict, end: dict) -> list[str]:
         out.append("no_model_response")          # e.g. network outage or bad key: the agent never ran
     if parsed["fallbacks"]:
         out.append("safeguard_fallback")         # part of the run used a different model
-    if any(s["kind"] == "harness_error" for s in parsed["steps"]):
+    errs = [s["text"] for s in parsed["steps"] if s["kind"] == "harness_error"]
+    if any(e.startswith(SAFETY_BLOCK) for e in errs):
+        out.append("safety_block")               # the provider's content filter ended the run
+    if any(not e.startswith(SAFETY_BLOCK) for e in errs):
         out.append("api_error")
     return out
 
