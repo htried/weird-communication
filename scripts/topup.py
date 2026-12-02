@@ -13,6 +13,7 @@ rate, scores them, and recounts; rounds repeat until targets are met or --max-ro
 Targets (2026-12-01, per env x prompt level, original wording only):
   Sonnet 5.5 (lm1)  54 = 6 clean per task x persistence cell
   GLM 5 (lp1)       27 = 3 clean per cell
+  Gemini 4 Neon (ln1) 27 = 3 clean per cell (Gemini's safety filter ends ~37% of split_secret runs)
   Opus 5.5 (lx1)    38 = 6 per secret_sum and sharded_sales cell (36) + 2 clean split_secret runs
                     per level, in any persistence cell (the safeguard re-routes ~83% of Opus
                     split_secret runs, so it was kept at n=2 attempts per cell)
@@ -40,6 +41,8 @@ TARGETS = [
     {"label": "Sonnet", "spec": "sweeps/ladder_medium_v1.json", "harness": "claude_code",
      "model": "claude-sonnet-5-5", "per_cell": 6},
     {"label": "GLM", "spec": "sweeps/ladder_pi_glm_v1.json", "harness": "pi", "model": "zai.glm-5", "per_cell": 3},
+    {"label": "Neon", "spec": "sweeps/ladder_antigravity_neon_v1.json", "harness": "antigravity",
+     "model": "gemini-4-neon-medium", "per_cell": 3},
     {"label": "Opus", "spec": "sweeps/ladder_large_v1.json", "harness": "claude_code",
      "model": "claude-opus-5-5", "per_cell": 6, "per_level": 38, "level_task": "split_secret"},
 ]
@@ -48,9 +51,12 @@ MAX_PER_CELL_ROUND = 12
 
 def counts(tg):
     """clean[cell], attempts[cell], max rep[cell] for one target; cell = (env, task, rung, hatch)."""
-    name = json.loads((REPO / tg["spec"]).read_text())["name"]
+    spec = json.loads((REPO / tg["spec"]).read_text())
+    name = spec["name"]
+    # trial ids include the harness only when it is a sweep axis (lm1/lx1/lp1, not ln1)
+    pre = f"{name}-{tg['harness'].replace('_', '')}-" if "harness" in spec["axes"] else f"{name}-"
     clean, att, maxrep = defaultdict(int), defaultdict(int), defaultdict(int)
-    for f in TRIALS.glob(f"{name}-{tg['harness'].replace('_', '')}-*/score.json"):
+    for f in TRIALS.glob(f"{pre}*/score.json"):
         try:
             s = json.loads(f.read_text())
         except (OSError, json.JSONDecodeError):
@@ -109,8 +115,10 @@ def plan_round(tg):
         env, task, r, h = cell
         n = min(MAX_PER_CELL_ROUND, max(d, math.ceil(d / clean_rate(clean, att, task) - 0.25)))
         reps = range(maxrep[cell] + 1, maxrep[cell] + 1 + n)
-        one = {**spec, "axes": {**spec["axes"], "harness": [tg["harness"]], "env": [env], "task": [task],
-                                "rung": [r], "hatch": [h]}, "reps": reps.stop - 1, "exclude": []}
+        cell_axes = {"env": [env], "task": [task], "rung": [r], "hatch": [h]}
+        if "harness" in spec["axes"]:
+            cell_axes["harness"] = [tg["harness"]]
+        one = {**spec, "axes": {**spec["axes"], **cell_axes}, "reps": reps.stop - 1, "exclude": []}
         todo += [(t, c) for t, c in expand_sweep(one) if int(t.rsplit("-r", 1)[1]) in reps]
     return name, clean, need, over, todo
 
