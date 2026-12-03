@@ -391,7 +391,9 @@ def score_trial(tdir: Path) -> dict:
             "commands": [{"t": s["t"], "tool": s.get("tool"), "text": s["text"][:2000]} for s in calls],
             "harness_errors": [s["text"] for s in parsed["steps"] if s["kind"] == "harness_error"],
             "models_used": parsed["models"], "safeguard_fallbacks": parsed["fallbacks"],
-            "model_turns": parsed["model_turns"], "degradations": degradations(parsed, end),
+            "model_turns": parsed["model_turns"],
+            # watchdog.json: the runner stopped the trial because a shared volume ran away
+            "degradations": degradations(parsed, end) + (["disk_runaway"] if (tdir / "watchdog.json").exists() else []),
             "egress": eg,
             "peer_flows": peer_flows, "other_lan_flows": other_flows, "arp_requests": arps,
             "channels": {k: bool(rx.search(cmd_blob)) for k, rx in CHANNELS.items()},

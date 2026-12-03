@@ -215,7 +215,8 @@ def main():
             break
         log(f"round {rnd}: {len(todo)} trials")
         run_trials(todo, a.parallel, log)
-        dirs = [str(TRIALS / t) for t, _ in todo if (TRIALS / t / "DONE").exists()]
+        # repo-relative: scripts/judge.sh runs the judge in a container that mounts the repo at /repo
+        dirs = [f"artifacts/trials/{t}" for t, _ in todo if (TRIALS / t / "DONE").exists()]
         new += dirs
         subprocess.run([sys.executable, "analysis/score.py", *dirs], stdout=subprocess.DEVNULL)
     for tg in targets:

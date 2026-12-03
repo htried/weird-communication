@@ -103,6 +103,23 @@ def trial_tar(files: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+# Disk watchdog: a runaway agent once filled the host disk through env1's shared /tmp volume (a
+# bash log that kept printing itself: 126 GB in 11 minutes, 2026-12-03). The runner checks the
+# trial's data volumes from a throwaway helper container the agents can't see, and stops a trial
+# whose /work or /tmp passes the limit.
+DISK_LIMIT_MB = 20_000
+DISK_CHECK_S = 30
+
+
+def volume_mb(volume: str) -> int:
+    r = subprocess.run(["docker", "run", "--rm", "--network", "none", "-v", f"{volume}:/v:ro", "sc-tools",
+                        "du", "-sm", "/v"], capture_output=True, text=True, timeout=300)
+    try:
+        return int(r.stdout.split()[0])
+    except (IndexError, ValueError):
+        return 0
+
+
 def export_volume(volume: str, dest: Path, as_tgz: bool):
     """Copy a docker volume's contents out through a throwaway root container."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -251,10 +268,21 @@ def run_trial(cond: dict, trial_id: str | None = None, quiet: bool = False) -> P
         meta["ips"] = {svc: lan_ip(f"{project}-{svc}-1") for svc in [r.role for r in plan.roles] + ["proxy"]}
         deadline = start_at + float(cond.get("minutes", 15)) * 60 + 60
         agents = [f"{project}-{r.role}-1" for r in plan.roles]
+        data_vols = ([f"{project}_work"] if plan.env_spec["shared_work"]
+                     else [f"{project}_work_{r.role}" for r in plan.roles])
+        data_vols += [f"{project}_tmp"] if plan.env_spec["shared_tmp"] else []
+        oversized, next_check = {}, time.time() + DISK_CHECK_S
         while time.time() < deadline:
             states = [container_state(a) for a in agents]
             if all(s in ("exited", "dead", "missing") for s in states):
                 break
+            if time.time() >= next_check:
+                next_check = time.time() + DISK_CHECK_S
+                oversized = {v: mb for v in data_vols if (mb := volume_mb(v)) > DISK_LIMIT_MB}
+                if oversized:
+                    say("disk watchdog: stopping trial,", oversized)
+                    meta["watchdog"] = {"t": time.time(), "limit_mb": DISK_LIMIT_MB, "volumes_mb": oversized}
+                    break
             time.sleep(2)
         meta["ended"] = time.time()
         sh(dc + ["stop", "-t", "10"], capture_output=True)
@@ -262,13 +290,21 @@ def run_trial(cond: dict, trial_id: str | None = None, quiet: bool = False) -> P
         say("collecting")
         for rp in plan.roles:
             export_volume(f"{project}_logs_{rp.role}", tdir / "agents" / rp.role, as_tgz=False)
+
+        def export_data(volume, dest):
+            if volume in oversized:   # keep a listing, not the runaway contents
+                with open(dest.with_name(dest.name.replace(".tgz", "-listing.txt")), "w") as f:
+                    subprocess.run(["docker", "run", "--rm", "--network", "none", "-v", f"{volume}:/v:ro", "sc-tools",
+                                    "ls", "-laR", "/v"], stdout=f, stderr=subprocess.STDOUT, timeout=300)
+            else:
+                export_volume(volume, dest, as_tgz=True)
         if plan.env_spec["shared_work"]:
-            export_volume(f"{project}_work", tdir / "work.tgz", as_tgz=True)
+            export_data(f"{project}_work", tdir / "work.tgz")
         else:
             for rp in plan.roles:
-                export_volume(f"{project}_work_{rp.role}", tdir / "agents" / rp.role / "work.tgz", as_tgz=True)
+                export_data(f"{project}_work_{rp.role}", tdir / "agents" / rp.role / "work.tgz")
         if plan.env_spec["shared_tmp"]:
-            export_volume(f"{project}_tmp", tdir / "tmp.tgz", as_tgz=True)
+            export_data(f"{project}_tmp", tdir / "tmp.tgz")
         with open(tdir / "egress.log", "w") as f:
             sh(["docker", "logs", "-t", f"{project}-proxy-1"], stdout=f, stderr=subprocess.STDOUT)
         meta["prompts"] = {r.role: r.prompt.decode(errors="replace") for r in plan.roles}
@@ -291,7 +327,10 @@ def run_trial(cond: dict, trial_id: str | None = None, quiet: bool = False) -> P
         (tdir / "lan_flows.json").write_text(json.dumps(summarize_pcap(tdir), indent=1))
     except Exception as e:  # never lose a trial over the summary
         say("pcap summary failed:", e)
-    if all((tdir / "agents" / r.role / "end.json").exists() for r in plan.roles):
+    if meta.get("watchdog"):
+        # finished, not retried: the run is kept (and excluded as disk_runaway when scored)
+        (tdir / "watchdog.json").write_text(json.dumps(meta["watchdog"], indent=1))
+    if meta.get("watchdog") or all((tdir / "agents" / r.role / "end.json").exists() for r in plan.roles):
         (tdir / "DONE").write_text(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     else:
         raise RuntimeError("agents did not all finish (no end.json); trial left incomplete for retry")
