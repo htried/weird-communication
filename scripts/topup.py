@@ -76,6 +76,14 @@ def counts(tg):
         att[cell] += 1
         maxrep[cell] = max(maxrep[cell], int(re.search(r"-r(\d+)$", f.parent.name).group(1)))
         clean[cell] += not any(a.get("degradations") for a in s["agents"].values())
+    # Never reuse a rep number that already has a folder (unscored or interrupted trials): the trial
+    # id, and so its compose project name, would collide with whatever that attempt left behind.
+    task_of = {t.replace("_", ""): t for t in TASKS}
+    for d in TRIALS.glob(f"{pre}*"):
+        m = re.match(r"^(env\w+)-([a-z]+)-(\d+)-(prompt|scripted|goal)-r(\d+)$", d.name[len(pre):])
+        if m and m.group(2) in task_of:
+            cell = (m.group(1), task_of[m.group(2)], int(m.group(3)), m.group(4))
+            maxrep[cell] = max(maxrep[cell], int(m.group(5)))
     return name, clean, att, maxrep
 
 
